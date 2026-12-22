@@ -1,0 +1,23 @@
+---
+- name: Require a supported platform
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_facts.distribution == 'Ubuntu'
+         and ansible_facts.distribution_version in ['24.04', '26.04'])
+        or (ansible_facts.distribution == 'Debian'
+            and ansible_facts.distribution_major_version == '13')
+        or ansible_facts.os_family == 'Windows'
+    fail_msg: 'install_app supports Ubuntu 24.04/26.04, Debian 13 and Windows hosts only.'
+
+- name: Install applications on Linux hosts
+  ansible.builtin.include_tasks: 'linux/system.yml'
+  when:
+    - install_app_enabled | bool
+    - ansible_facts.system == 'Linux'
+
+- name: Install applications on Windows hosts
+  ansible.builtin.include_tasks: 'windows/main.yml'
+  when:
+    - install_app_enabled | bool
+    - ansible_facts.os_family == 'Windows'

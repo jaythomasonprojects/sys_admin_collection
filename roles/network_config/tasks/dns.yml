@@ -1,0 +1,114 @@
+---
+- name: Accept automatic DNS on saved NetworkManager Ethernet and Wi-Fi profiles
+  become: true
+  # Loop results contain private profile UUIDs, including in verbose output.
+  no_log: true
+  environment:
+    # The conditions below parse native yes/no values, independent of the host locale.
+    LC_ALL: C
+  when: ansible_facts.services.get('NetworkManager.service', {}).get('state') == 'running'
+  block:
+    - name: List saved connection identities and types
+      ansible.builtin.command:
+        argv: ['nmcli', '--terse', '--fields', 'UUID,TYPE', 'connection', 'show']
+      check_mode: false
+      changed_when: false
+      register: network_config_dns_nm_connections
+
+    - name: Read DNS acceptance flags and active devices
+      ansible.builtin.command:
+        argv:
+          - nmcli
+          - --get-values
+          - ipv4.ignore-auto-dns,ipv6.ignore-auto-dns,GENERAL.DEVICES
+          - connection
+          - show
+          - uuid
+          - '{{ item }}'
+      # UUIDs and native type names contain no colons, so terse field splitting is safe.
+      loop: >-
+        {{ network_config_dns_nm_connections.stdout_lines | default([])
+           | select('search', ':(802-3-ethernet|802-11-wireless)$')
+           | map('split', ':') | map('first') | list }}
+      check_mode: false
+      changed_when: false
+      register: network_config_dns_nm_profiles
+
+    - name: Change only non-compliant DNS acceptance flags
+      ansible.builtin.command:
+        argv:
+          - nmcli
+          - connection
+          - modify
+          - uuid
+          - '{{ item.item }}'
+          - ipv4.ignore-auto-dns
+          - 'no'
+          - ipv6.ignore-auto-dns
+          - 'no'
+      loop: '{{ network_config_dns_nm_profiles.results | default([]) }}'
+      when:
+        - not ansible_check_mode
+        # The first two queried fields are flags; device information is not part of compliance.
+        - "'yes' in item.stdout_lines[:2]"
+      changed_when: true
+      register: network_config_dns_nm_updates
+
+    - name: Reapply changed active connections
+      ansible.builtin.command:
+        argv: ['nmcli', 'device', 'reapply', '{{ item }}']
+      # Inactive profiles have no third line; active ones can list several comma-separated devices.
+      loop: >-
+        {{ network_config_dns_nm_updates.results | default([])
+           | selectattr('changed') | map(attribute='item.stdout_lines')
+           | selectattr('2', 'defined') | map(attribute='2')
+           | map('split', ',') | flatten | unique | list }}
+      changed_when: true
+      when: not ansible_check_mode
+
+- name: Accept DHCP DNS on existing networkd Ethernet and Wi-Fi definitions
+  become: true
+  vars:
+    # Kind excludes virtual Ethernet links. Native basenames also let /etc drop-ins
+    # extend definitions generated under /run without taking ownership of their base files.
+    network_config_dns_networkd_definitions: >-
+      {{ (network_config_dns_networkd_state.stdout | default('{"Interfaces": []}') | from_json).Interfaces
+         | selectattr('Type', 'in', ['ether', 'wlan'])
+         | rejectattr('Kind', 'defined') | selectattr('NetworkFile', 'defined')
+         | map(attribute='NetworkFile') | map('basename') | unique | list }}
+  when: ansible_facts.services.get('systemd-networkd.service', {}).get('state') == 'running'
+  block:
+    - name: Identify existing Ethernet and Wi-Fi definition associations
+      ansible.builtin.command:
+        argv: ['networkctl', '--json=short', 'status', '--all']
+      check_mode: false
+      changed_when: false
+      register: network_config_dns_networkd_state
+      no_log: true
+
+    - name: Create the definition drop-in directories
+      ansible.builtin.file:
+        path: '/etc/systemd/network/{{ item }}.d'
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      loop: '{{ network_config_dns_networkd_definitions }}'
+
+    - name: Accept DHCP DNS and search domains
+      ansible.builtin.copy:
+        content: |
+          [DHCPv4]
+          UseDNS=yes
+          UseDomains=yes
+
+          [DHCPv6]
+          UseDNS=yes
+          UseDomains=yes
+        dest: '/etc/systemd/network/{{ item }}.d/90-sys-admin-dns.conf'
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+      loop: '{{ network_config_dns_networkd_definitions }}'
+      notify: Reload networkd DNS policy

@@ -1,0 +1,36 @@
+---
+- name: Ensure the NetworkManager drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/NetworkManager/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+
+- name: Write selected NetworkManager configuration drop-ins
+  ansible.builtin.copy:
+    content: '{{ item.content }}'
+    dest: '/etc/NetworkManager/conf.d/{{ item.filename }}'
+    owner: root
+    group: root
+    mode: '0600'
+    backup: true
+  become: true
+  loop: '{{ network_config_networkmanager_dropins }}'
+  register: network_config_networkmanager_copies
+  no_log: true
+  diff: false
+  notify: Reload selected NetworkManager configuration
+
+- name: Restrict selected NetworkManager backups
+  ansible.builtin.file:
+    path: '{{ item.backup_file }}'
+    owner: root
+    group: root
+    mode: '0600'
+  become: true
+  loop: '{{ network_config_networkmanager_copies.results }}'
+  when: item.backup_file is defined
+  no_log: true
+  diff: false

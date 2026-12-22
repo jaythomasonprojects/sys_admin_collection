@@ -1,0 +1,98 @@
+---
+- name: Validate the prepared native Windows SSH installation
+  ansible.windows.win_command:
+    argv:
+      - 'C:\Windows\System32\OpenSSH\sshd.exe'
+      - '-t'
+      - '-e'
+      - '-f'
+      - 'C:\ProgramData\ssh\sshd_config'
+  changed_when: false
+  # Win32-OpenSSH passes inherited file descriptors to child processes in the variable named below.
+  # This command runs inside our own SSH session, so sshd.exe would otherwise pick up the session's
+  # descriptor state as its own. The other sshd.exe calls in this role clear it for the same reason.
+  environment:
+    c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE: ''
+  # The timeouts in this file fail a hung native command instead of stalling the whole run.
+  timeout: 60
+  when: not ansible_check_mode
+
+- name: Validate and promote Windows SSH server configuration
+  when: not ansible_check_mode
+  block:
+    - name: Render temporary Windows SSH server candidate
+      ansible.windows.win_template:
+        dest: 'C:\ProgramData\ssh\sshd_config.sys-admin-candidate'
+        src: 'sshd_config_win.j2'
+      # A scratch copy, written and removed on every run. Only the promotion below changes the host.
+      changed_when: false
+
+    - name: Validate native Windows SSH server syntax
+      # Keep diagnostics on stderr rather than the Windows event-log sink.
+      ansible.windows.win_command:
+        argv:
+          - 'C:\Windows\System32\OpenSSH\sshd.exe'
+          - '-t'
+          - '-e'
+          - '-f'
+          - 'C:\ProgramData\ssh\sshd_config.sys-admin-candidate'
+      changed_when: false
+      environment:
+        c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE: ''
+      timeout: 60
+
+    - name: Promote validated Windows SSH server configuration
+      ansible.windows.win_copy:
+        dest: 'C:\ProgramData\ssh\sshd_config'
+        remote_src: true
+        src: 'C:\ProgramData\ssh\sshd_config.sys-admin-candidate'
+      notify: Restart Windows SSH service
+  always:
+    - name: Remove temporary Windows SSH server candidate
+      ansible.windows.win_file:
+        path: 'C:\ProgramData\ssh\sshd_config.sys-admin-candidate'
+        state: absent
+      changed_when: false
+
+- name: Read the managed firewall ports before staging activation
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $rule = Get-NetFirewallRule -DisplayName 'OpenSSH Server (sshd)' `
+          -ErrorAction SilentlyContinue
+      $Ansible.Result = @()
+      if ($rule) {
+          $Ansible.Result = @($rule | Get-NetFirewallPortFilter |
+              Select-Object -ExpandProperty LocalPort)
+      }
+  register: ssh_windows_firewall_ports
+  check_mode: false
+  timeout: 60
+
+# Keep the current transport open until the detached handler activates policy.
+- name: Stage firewall access for validated SSH activation
+  community.windows.win_firewall_rule:
+    action: allow
+    direction: in
+    enabled: true
+    localport: >-
+      {{ (ssh_windows_firewall_ports.result + [ssh_server_port | string])
+         | unique | join(',') }}
+    name: 'OpenSSH Server (sshd)'
+    protocol: 'TCP'
+    state: present
+  # Also report a change, and so restart through the handler, when the rule still allows any port
+  # besides the listener's. That's how a run finishes an earlier activation that was interrupted
+  # before it narrowed the rule.
+  changed_when: >-
+    ssh_windows_firewall_access.changed or
+    ssh_windows_firewall_ports.result | sort != [ssh_server_port | string]
+  notify: Restart Windows SSH service
+  register: ssh_windows_firewall_access
+  timeout: 60
+
+- name: Enable and start SSH service
+  ansible.windows.win_service:
+    name: 'sshd'
+    start_mode: auto
+    state: started

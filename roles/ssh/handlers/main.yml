@@ -1,0 +1,32 @@
+---
+- name: Validate SSH configuration immediately before restart
+  ansible.builtin.command:
+    argv: ['/usr/sbin/sshd', '-t', '-f', '/etc/ssh/sshd_config']
+  become: true
+  changed_when: false
+  listen: Restart SSH service
+  when:
+    - ansible_facts.os_family != 'Windows'
+    - not ansible_check_mode
+
+- name: Restart validated SSH service
+  ansible.builtin.systemd_service:
+    name: '{{ ssh_service_name }}'
+    state: restarted
+  become: true
+  listen: Restart SSH service
+  when:
+    - ansible_facts.os_family != 'Windows'
+    - not ansible_check_mode
+
+# Restarting sshd drops the SSH connection Ansible is using, so the script runs detached (poll: 0)
+# and Ansible doesn't wait for a reply that can't arrive. async is the script's time limit. The
+# environment line clears Win32-OpenSSH's descriptor hand-over; see tasks/windows/server.yml.
+- name: Restart Windows SSH service
+  ansible.windows.win_powershell:
+    path: 'Activate-WindowsSsh.ps1'
+  async: 45
+  environment:
+    c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE: ''
+  poll: 0
+  when: ansible_facts.os_family == 'Windows'

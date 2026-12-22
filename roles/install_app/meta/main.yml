@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  author: 'Jay Thomason'
+  description: >-
+    Install applications on Linux through APT, Debian packages, Flatpak, npm and scripts,
+    and on Windows through Chocolatey and PowerShell scripts
+  license: 'MIT'
+  min_ansible_version: '2.18'
+dependencies: []

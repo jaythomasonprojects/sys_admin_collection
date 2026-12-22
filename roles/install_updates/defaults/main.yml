@@ -1,0 +1,3 @@
+---
+install_updates_npm_enabled: false
+install_updates_reboot: false

@@ -1,0 +1,57 @@
+---
+namespace: jaythomasonprojects
+name: sys_admin
+version: '1.0.0'
+readme: README.md
+authors:
+  - Jay Thomason
+description: >-
+  Reusable system-administration roles for Linux and Windows
+license:
+  - MIT
+tags:
+  - automation
+  - sysadmin
+  - linux
+  - windows
+repository: 'https://github.com/jaythomasonprojects/sys_admin_collection'
+documentation: 'https://github.com/jaythomasonprojects/sys_admin_collection'
+homepage: 'https://github.com/jaythomasonprojects/sys_admin_collection'
+issues: 'https://github.com/jaythomasonprojects/sys_admin_collection/issues'
+dependencies:
+  ansible.posix: "*"
+  ansible.windows: '>=3.6.0'
+  chocolatey.chocolatey: "*"
+  community.general: "*"
+  community.windows: "*"
+build_ignore:
+  - '.ansible-lint'
+  - '.config'
+  - '.editorconfig'
+  - '.openchamber'
+  - '.prettierrc'
+  - '.ruff_cache'
+  - '.vscode'
+  - '.yamllint'
+  - 'AGENTS.md'
+  - 'CLAUDE.md'
+  - 'MAINTAINING.md'
+  - 'ansible.cfg'
+  - 'dist'
+  - 'extensions/molecule'
+  - 'pyproject.toml'
+  - 'pyrightconfig.json'
+  - 'requirements.txt'
+  - 'requirements.yml'
+  - 'scripts'
+  - '.env'
+  - '.env.*'
+  - '.envrc'
+  - ".opencode"
+  - ".ansible"
+  - ".cache"
+  - ".gitignore"
+  - ".molecule"
+  - ".venv"
+  - "*.tar.gz"
+  - "openspec"

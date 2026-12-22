@@ -1,0 +1,38 @@
+---
+- name: Require a default user for Linux user applications
+  ansible.builtin.assert:
+    that: default_user | default('') | trim | length > 0
+    fail_msg: 'Linux scripts and npm applications need default_user naming an existing non-root account.'
+
+- name: Resolve the Linux application user
+  ansible.builtin.getent:
+    database: passwd
+    key: '{{ default_user }}'
+
+# getent_passwd values are the passwd fields after the name: [1] is the UID and [4] the home.
+- name: Require an unprivileged Linux application user
+  ansible.builtin.assert:
+    that: ansible_facts.getent_passwd[default_user][1] | int != 0
+    fail_msg: 'Linux scripts and npm applications must run as a non-root account.'
+
+- name: Set the Linux application user home
+  ansible.builtin.set_fact:
+    install_app_user_home: '{{ ansible_facts.getent_passwd[default_user][4] }}'
+
+- name: Install applications as the default user
+  become: true
+  become_user: '{{ default_user }}'
+  environment:
+    HOME: '{{ install_app_user_home }}'
+    NPM_CONFIG_PREFIX: '{{ install_app_user_home }}/.local'
+  block:
+    - name: Install selected shell-script applications
+      ansible.builtin.include_tasks: '{{ role_path }}/tasks/linux/script.yml'
+      loop: '{{ install_app_linux_scripts }}'
+      loop_control:
+        loop_var: install_app_script
+        label: '{{ install_app_script.name }}'
+
+    - name: Install npm applications
+      ansible.builtin.include_tasks: '{{ role_path }}/tasks/linux/npm.yml'
+      when: install_app_npm_packages | length > 0

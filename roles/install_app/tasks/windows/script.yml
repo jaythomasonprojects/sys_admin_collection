@@ -1,0 +1,82 @@
+---
+- name: Require an absolute Windows installed artefact path
+  ansible.builtin.assert:
+    that: install_app_script.creates is match(install_app_absolute_path_pattern)
+    fail_msg: 'Script creates must identify an absolute installed artefact path.'
+  vars:
+    # Matches a drive path (C:\ or C:/) or a UNC path with a server and share (\\server\share\).
+    install_app_absolute_path_pattern: '^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+\\)'
+
+- name: Inspect the installed PowerShell application
+  ansible.windows.win_stat:
+    path: '{{ install_app_script.creates }}'
+    get_checksum: false
+  register: install_app_script_installed
+
+- name: Install the missing PowerShell application
+  when:
+    - not install_app_script_installed.stat.exists
+    - not ansible_check_mode
+  vars:
+    install_app_script_directory: 'C:\Program Files\Ansible Installers\scripts'
+    # Hashing the name gives a safe filename whatever characters the name contains.
+    install_app_script_path: '{{ install_app_script_directory }}\{{ install_app_script.name | hash("sha256") }}.ps1'
+  block:
+    # win_get_url treats an empty checksum as absent, which would bypass a supplied pin.
+    - name: Require a supplied Windows script digest to be SHA-256
+      ansible.builtin.assert:
+        that: install_app_script.checksum is match('^[A-Fa-f0-9]{64}$')
+        fail_msg: 'Supply a plain SHA-256 hex digest or omit checksum.'
+      when: install_app_script.checksum is defined
+
+    - name: Create administrative installer staging
+      ansible.windows.win_file:
+        path: '{{ install_app_script_directory }}'
+        state: directory
+
+    - name: Grant administrators and SYSTEM installer control
+      ansible.windows.win_acl:
+        path: '{{ install_app_script_directory }}'
+        user: '{{ item }}'
+        rights: FullControl
+        type: allow
+        state: present
+        inherit: ContainerInherit, ObjectInherit
+        propagation: None
+      loop: ['S-1-5-32-544', 'S-1-5-18']
+
+    - name: Remove inherited installer access
+      ansible.windows.win_acl_inheritance:
+        path: '{{ install_app_script_directory }}'
+        state: absent
+        # Drop inherited entries instead of copying them as explicit ones, so only the
+        # Administrators and SYSTEM grants above remain.
+        reorganize: false
+
+    - name: Download the selected PowerShell installer
+      ansible.windows.win_get_url:
+        url: '{{ install_app_script.url }}'
+        dest: '{{ install_app_script_path }}'
+        checksum: '{{ install_app_script.checksum | default(omit) }}'
+        checksum_algorithm: "{{ 'sha256' if install_app_script.checksum is defined else omit }}"
+        # Without a checksum, win_get_url would reuse a copy left by an earlier failed run.
+        force: true
+
+    - name: Execute the PowerShell installer
+      ansible.windows.win_command:
+        argv: >-
+          {{ [install_app_script.interpreter | default('powershell.exe'),
+              '-NoProfile', '-NonInteractive', '-File', install_app_script_path]
+             + install_app_script.arguments | default([]) }}
+        creates: '{{ install_app_script.creates }}'
+
+    - name: Inspect the newly installed Windows artefact
+      ansible.windows.win_stat:
+        path: '{{ install_app_script.creates }}'
+        get_checksum: false
+      register: install_app_script_result
+
+    - name: Require the promised installed Windows artefact
+      ansible.builtin.assert:
+        that: install_app_script_result.stat.exists
+        fail_msg: 'Installer exited successfully without creating {{ install_app_script.creates }}.'

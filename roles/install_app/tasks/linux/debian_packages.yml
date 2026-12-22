@@ -1,0 +1,75 @@
+---
+- name: Require a valid Debian source mapping
+  ansible.builtin.assert:
+    that:
+      - install_app_deb is mapping
+      - install_app_deb.source is defined
+      - install_app_deb.source is string
+      - install_app_deb.source | length > 0
+      - install_app_deb.keys() is subset(['source', 'checksum'])
+    fail_msg: 'Debian entries must be source strings or mappings containing only source and optional checksum.'
+
+- name: Require a supplied Debian digest to be SHA-256
+  ansible.builtin.assert:
+    that:
+      - install_app_deb.checksum is string
+      - install_app_deb.checksum is match('^[A-Fa-f0-9]{64}$')
+    fail_msg: 'Supply a plain SHA-256 hex digest or omit checksum.'
+  when: install_app_deb.checksum is defined
+
+- name: Stage a checksummed remote Debian package
+  become: true
+  when:
+    - install_app_deb.checksum is defined
+    - install_app_deb_remote
+  block:
+    - name: Create private Debian staging
+      ansible.builtin.file:
+        path: /var/cache/sys-admin-install-app/deb
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Download and verify the selected Debian package
+      ansible.builtin.get_url:
+        url: '{{ install_app_deb.source }}'
+        dest: '{{ install_app_deb_cache }}'
+        checksum: 'sha256:{{ install_app_deb.checksum | lower }}'
+        owner: root
+        group: root
+        mode: '0600'
+
+- name: Verify a checksummed managed-host Debian package
+  become: true
+  when:
+    - install_app_deb.checksum is defined
+    - not install_app_deb_remote
+  block:
+    - name: Hash the selected managed-host Debian package
+      ansible.builtin.stat:
+        path: '{{ install_app_deb.source }}'
+        checksum_algorithm: sha256
+      register: install_app_deb_local
+
+    - name: Require the selected managed-host Debian package
+      ansible.builtin.assert:
+        that: install_app_deb_local.stat.exists
+        fail_msg: 'Managed-host Debian package not found: {{ install_app_deb.source }}.'
+
+    - name: Require the selected local package digest
+      ansible.builtin.assert:
+        that:
+          - install_app_deb_local.stat.checksum | default('') == install_app_deb.checksum | lower
+        fail_msg: 'Managed-host Debian package SHA-256 mismatch: {{ install_app_deb.source }}.'
+
+- name: Install the selected Debian package with native APT
+  ansible.builtin.apt:
+    deb: >-
+      {{ install_app_deb_cache
+         if install_app_deb.checksum is defined and install_app_deb_remote
+         else install_app_deb.source }}
+    state: present
+  become: true
+  # A check-mode download does not establish verified bytes for APT to inspect.
+  when: not (ansible_check_mode and install_app_deb.checksum is defined and install_app_deb_remote)

@@ -1,0 +1,25 @@
+// "#clear" is an APT directive, not a comment: it empties the lists earlier files set,
+// so only the patterns below select origins.
+#clear Unattended-Upgrade::Allowed-Origins;
+#clear Unattended-Upgrade::Origins-Pattern;
+// Ubuntu pockets share Codename and Label; Archive distinguishes security updates.
+Unattended-Upgrade::Origins-Pattern {
+{% if unattended_updates_apt_origins | length > 0 %}
+{%   for origin in unattended_updates_apt_origins %}
+    "{{ origin }}";
+{%   endfor %}
+{% elif ansible_facts.distribution == 'Ubuntu' %}
+    "origin=${distro_id},archive=${distro_codename}-security,label=${distro_id}";
+{% else %}
+    "origin=${distro_id},codename=${distro_codename}-security,label=${distro_id}-Security";
+{% endif %}
+};
+
+Unattended-Upgrade::Package-Blacklist {
+{% for package_name in unattended_updates_apt_package_blacklist %}
+    "{{ package_name }}";
+{% endfor %}
+};
+
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if unattended_updates_apt_auto_reboot | bool else 'false' }}";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_updates_apt_auto_reboot_time }}";

@@ -1,0 +1,28 @@
+---
+# win_chocolatey installs Chocolatey when it is absent, so the role does not
+# need a separate bootstrap task.
+- name: Install Chocolatey packages with normal checksum behaviour
+  chocolatey.chocolatey.win_chocolatey:
+    name: '{{ install_app_choco_standard_packages }}'
+    state: present
+  vars:
+    install_app_choco_standard_packages: >-
+      {{ install_app_choco_packages | difference(install_app_choco_checksum_exceptions) }}
+  when: install_app_choco_standard_packages | length > 0
+
+- name: Install Chocolatey packages with checksum exceptions
+  chocolatey.chocolatey.win_chocolatey:
+    name: '{{ install_app_choco_exception_packages }}'
+    state: present
+    ignore_checksums: true
+  vars:
+    install_app_choco_exception_packages: >-
+      {{ install_app_choco_packages | intersect(install_app_choco_checksum_exceptions) }}
+  when: install_app_choco_exception_packages | length > 0
+
+- name: Install selected PowerShell applications
+  ansible.builtin.include_tasks: script.yml
+  loop: '{{ install_app_windows_scripts }}'
+  loop_control:
+    loop_var: install_app_script
+    label: '{{ install_app_script.name }}'

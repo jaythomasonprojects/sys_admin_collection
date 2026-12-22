@@ -1,0 +1,42 @@
+---
+- name: Ensure Netplan is installed
+  ansible.builtin.apt:
+    name: netplan.io
+    state: present
+  become: true
+
+- name: Ensure the Netplan configuration directory exists
+  ansible.builtin.file:
+    path: /etc/netplan
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+
+- name: Write selected native Netplan files
+  ansible.builtin.copy:
+    content: '{{ item.content }}'
+    dest: '/etc/netplan/{{ item.filename }}'
+    owner: root
+    group: root
+    mode: '0600'
+    backup: true
+  become: true
+  loop: '{{ network_config_netplan_files }}'
+  register: network_config_netplan_copies
+  no_log: true
+  diff: false
+  notify: Generate selected network configuration
+
+- name: Restrict selected Netplan backups
+  ansible.builtin.file:
+    path: '{{ item.backup_file }}'
+    owner: root
+    group: root
+    mode: '0600'
+  become: true
+  loop: '{{ network_config_netplan_copies.results }}'
+  when: item.backup_file is defined
+  no_log: true
+  diff: false

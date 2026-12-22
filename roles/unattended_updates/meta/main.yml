@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: 'Jay Thomason'
+  description: 'Configure persistent unattended-update policy'
+  license: 'MIT'
+  min_ansible_version: '2.18'
+dependencies: []

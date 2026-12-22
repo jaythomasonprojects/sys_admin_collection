@@ -1,0 +1,9 @@
+---
+- name: Install npm applications in the default user's prefix
+  community.general.npm:
+    # user.yml sets NPM_CONFIG_PREFIX to ~/.local, so a global install lands in the user's prefix,
+    # not a node_modules folder in whatever directory the task runs from.
+    global: true
+    name: '{{ item }}'
+    state: present
+  loop: '{{ install_app_npm_packages }}'

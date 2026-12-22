@@ -1,0 +1,6 @@
+---
+- name: Install system applications
+  ansible.builtin.import_tasks: system.yml
+
+- name: Install user applications
+  ansible.builtin.import_tasks: user.yml

@@ -1,0 +1,4 @@
+---
+network_config_netplan_files: []
+network_config_networkmanager_dropins: []
+network_config_dns_enabled: false

@@ -1,0 +1,156 @@
+---
+argument_specs:
+  main:
+    short_description: Install applications through supported package channels
+    description:
+      - Supports Ubuntu 24.04/26.04, Debian 13 and Windows.
+      - Installs applications through native package, Debian installer, npm,
+        Flatpak, Chocolatey and vendor script channels.
+      - Application package lists are site policy. Supply them from inventory or the calling play.
+    options: &install_app_options
+      default_user:
+        description: Existing non-root Linux account for scripts and npm applications.
+        type: str
+      install_app_apt_repositories:
+        description:
+          - Signed DEB822 APT repositories to configure before Linux package installation.
+          - An empty list leaves existing repositories unchanged.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description: Repository filename stem.
+            type: str
+            required: true
+          uris:
+            description: Repository base URIs.
+            type: list
+            elements: str
+            required: true
+          suites:
+            description: Repository suites.
+            type: list
+            elements: str
+            required: true
+          components:
+            description: Repository components.
+            type: list
+            elements: str
+            required: true
+          signed_by:
+            description: Scoped signing key, using the native deb822_repository format.
+            type: str
+            required: true
+      install_app_choco_checksum_exceptions:
+        description: Windows Chocolatey package IDs exempt from download checksum validation when selected for installation.
+        type: list
+        elements: str
+        default: []
+      install_app_choco_packages:
+        description: Windows Chocolatey package names.
+        type: list
+        elements: str
+        default: []
+      install_app_deb_packages:
+        description: >-
+          HTTP(S) Debian package URLs or absolute managed-host package paths,
+          as strings or mappings with source and an optional plain SHA-256 checksum.
+        type: list
+        elements: raw
+        default: []
+      install_app_enabled:
+        description:
+          - Whether this host should have requested applications installed.
+          - Setting this to false skips the role. It does not remove
+            applications installed by an earlier run.
+        type: bool
+        default: true
+      install_app_flatpaks:
+        description: Flatpak refs to install.
+        type: list
+        elements: str
+        default: []
+      install_app_manage_flatpak_remote:
+        description: >-
+          Whether to configure Flathub before installing Flatpak refs.
+        type: bool
+        default: true
+      install_app_linux_scripts:
+        description: Non-interactive Linux script installers, run as the selected user only when their installed artefact is absent.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description: Installer identity, hashed into the staged script's filename under the user's ~/.cache.
+            type: str
+            required: true
+          url:
+            description: Trusted script download URL.
+            type: str
+            required: true
+          creates:
+            description: Absolute managed-host path to the real installed artefact.
+            type: str
+            required: true
+          arguments:
+            description: Separate installer arguments, without shell expansion.
+            type: list
+            elements: str
+            default: []
+          interpreter:
+            description: Existing shell interpreter executable.
+            type: str
+            default: /bin/sh
+          checksum:
+            description: Optional plain SHA-256 hex digest of the script.
+            type: str
+      install_app_native_packages:
+        description: Native repository package names on supported Linux hosts.
+        type: list
+        elements: str
+        default: []
+      install_app_npm_packages:
+        description: >-
+          npm package entries to install in default_user's ~/.local prefix on Linux, passed unchanged to
+          community.general.npm. Bare names and versioned entries are accepted.
+        type: list
+        elements: str
+        default: []
+      install_app_windows_scripts:
+        description: Non-interactive Windows PowerShell installers, run only when their installed artefact is absent.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description: Installer identity for administrative staging.
+            type: str
+            required: true
+          url:
+            description: Trusted PowerShell script download URL.
+            type: str
+            required: true
+          creates:
+            description: Absolute managed-host path to the real installed artefact.
+            type: str
+            required: true
+          arguments:
+            description: Separate installer arguments, without command expansion.
+            type: list
+            elements: str
+            default: []
+          interpreter:
+            description: Existing PowerShell executable.
+            type: str
+            default: powershell.exe
+          checksum:
+            description: Optional plain SHA-256 hex digest of the script.
+            type: str
+  system:
+    short_description: Install system applications before preparing workstation accounts
+    options: *install_app_options
+  user:
+    short_description: Install Linux scripts and npm applications after preparing the default account
+    options: *install_app_options

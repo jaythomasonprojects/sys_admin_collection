@@ -1,0 +1,66 @@
+---
+- name: Resolve the npm application user before maintenance
+  when: install_updates_npm_enabled | bool
+  block:
+    - name: Require a default user for npm maintenance
+      ansible.builtin.assert:
+        that: default_user | default('') | trim | length > 0
+        fail_msg: 'npm maintenance needs default_user naming an existing non-root account.'
+
+    - name: Resolve the npm application user
+      ansible.builtin.getent:
+        database: passwd
+        key: '{{ default_user }}'
+
+    - name: Require an unprivileged npm application user
+      ansible.builtin.assert:
+        that: ansible_facts.getent_passwd[default_user][1] | int != 0
+        fail_msg: 'npm maintenance must run as a non-root account.'
+
+- name: Refresh native package metadata
+  ansible.builtin.apt:
+    update_cache: true
+  become: true
+  # Metadata refresh is not an installed-package change.
+  changed_when: false
+
+- name: Upgrade all installed native packages  # noqa: package-latest
+  ansible.builtin.package:
+    name: '*'
+    state: latest
+  become: true
+
+- name: Update installed system-wide Flatpak deployments
+  ansible.builtin.include_tasks: 'flatpak.yml'
+
+- name: Update the default user's installed npm packages
+  ansible.builtin.include_tasks: 'npm.yml'
+  when: install_updates_npm_enabled | bool
+
+- name: Inspect the native pending-reboot marker
+  ansible.builtin.stat:
+    path: '/var/run/reboot-required'
+  become: true
+  register: install_updates_reboot_required
+
+- name: Report a pending Linux reboot without permission
+  ansible.builtin.debug:
+    msg:
+      reboot_permitted: false
+      reboot_required: true
+  when:
+    - install_updates_reboot_required.stat.exists
+    - not (install_updates_reboot | bool)
+
+- name: Complete a required Linux reboot when permitted
+  ansible.builtin.reboot:
+    reboot_timeout: 1200
+  become: true
+  when:
+    - install_updates_reboot_required.stat.exists
+    - install_updates_reboot | bool
+
+- name: Report Debian reboot assessment boundary
+  ansible.builtin.debug:
+    msg: 'Reboot assessment is operator-owned; an absent marker does not prove no reboot is needed.'
+  when: ansible_facts.distribution == 'Debian'

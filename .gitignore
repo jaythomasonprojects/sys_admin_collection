@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project-specific
+*.tar.gz
+.ansible/
+.cache/
+.molecule/
+extensions/molecule/**/.molecule/
+
+# Machine-specific test settings and secrets
+.config/molecule/proxmox.yml
+.env
+.env.*
+!.env.yml.example

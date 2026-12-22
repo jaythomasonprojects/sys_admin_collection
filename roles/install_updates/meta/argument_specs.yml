@@ -1,0 +1,19 @@
+---
+argument_specs:
+  main:
+    short_description: Run explicit maintenance across installed update channels
+    description:
+      - Supports Ubuntu 24.04/26.04, Debian 13 and Windows.
+      - Preserves configured sources, native holds and Windows pause state.
+    options:
+      default_user:
+        description: Existing non-root Linux account whose ~/.local npm applications are maintained.
+        type: str
+      install_updates_npm_enabled:
+        description: Maintain the existing default user's npm applications on Linux.
+        type: bool
+        default: false
+      install_updates_reboot:
+        description: Permit required host reboots and native reconnection on Linux and Windows.
+        type: bool
+        default: false

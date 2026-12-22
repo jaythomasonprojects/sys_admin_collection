@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: 'Jay Thomason'
+  description: 'Maintain Linux DNS acceptance and selected native network configuration'
+  license: 'MIT'
+  min_ansible_version: '2.18'
+dependencies: []

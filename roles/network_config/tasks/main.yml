@@ -1,0 +1,52 @@
+---
+- name: Require a supported platform
+  ansible.builtin.assert:
+    that:
+      - >-
+        (ansible_facts.distribution == 'Ubuntu'
+         and ansible_facts.distribution_version in ['24.04', '26.04'])
+        or (ansible_facts.distribution == 'Debian'
+            and ansible_facts.distribution_major_version == '13')
+    fail_msg: 'network_config supports Ubuntu 24.04/26.04 and Debian 13 hosts only.'
+  tags: [config_dns]
+
+- name: Inspect existing network managers
+  ansible.builtin.service_facts:
+  when: network_config_networkmanager_dropins | length > 0 or network_config_dns_enabled | bool
+  tags: [config_dns]
+
+- name: Require NetworkManager before writing either configuration
+  ansible.builtin.assert:
+    that:
+      - "'NetworkManager.service' in ansible_facts.services"
+    fail_msg: 'Prepare NetworkManager before selecting its configuration drop-ins.'
+  when: network_config_networkmanager_dropins | length > 0
+
+- name: Keep selected Netplan writes within the configuration directory
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z0-9][A-Za-z0-9_.-]*\.yaml$')
+    fail_msg: 'Netplan filenames must be plain basenames ending in .yaml.'
+  loop: '{{ network_config_netplan_files | map(attribute="filename") | list }}'
+  no_log: true
+
+- name: Keep selected drop-in writes within the configuration directory
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z0-9][A-Za-z0-9_.-]*\.conf$')
+    fail_msg: 'NetworkManager drop-in filenames must be plain basenames ending in .conf.'
+  loop: '{{ network_config_networkmanager_dropins | map(attribute="filename") | list }}'
+  no_log: true
+
+- name: Maintain selected Netplan files
+  ansible.builtin.import_tasks: netplan.yml
+  when: network_config_netplan_files | length > 0
+
+- name: Maintain selected NetworkManager drop-ins
+  ansible.builtin.import_tasks: networkmanager.yml
+  when: network_config_networkmanager_dropins | length > 0
+
+- name: Accept DNS servers and search domains from DHCP on existing connections
+  ansible.builtin.import_tasks: dns.yml
+  when: network_config_dns_enabled | bool
+  tags: [config_dns]

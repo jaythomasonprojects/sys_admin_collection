@@ -1,0 +1,86 @@
+---
+- name: Load Linux time synchronisation variables
+  ansible.builtin.include_vars: linux.yml
+
+- name: Install chrony
+  ansible.builtin.package:
+    name: '{{ time_sync_package }}'
+    state: present
+  become: true
+
+- name: Ensure chrony configuration directory exists
+  ansible.builtin.file:
+    path: '{{ time_sync_config_dir }}'
+    state: directory
+    owner: 'root'
+    group: 'root'
+    mode: '0755'
+  become: true
+
+# The edits below need the file to exist. Preserving the timestamps keeps touch from
+# reporting a change on every run.
+- name: Ensure chrony configuration file exists
+  ansible.builtin.file:
+    path: '{{ time_sync_config_file }}'
+    state: touch
+    owner: 'root'
+    group: 'root'
+    mode: '0644'
+    modification_time: preserve
+    access_time: preserve
+  become: true
+
+# Matches active server, pool and peer lines, skipping the exact managed
+# "server <upstream> iburst" line (the negative lookahead) so it isn't commented out.
+- name: Retire competing main-file sources
+  ansible.builtin.replace:
+    path: '{{ time_sync_config_file }}'
+    regexp: >-
+      ^(?!server {{ time_sync_server | regex_escape }} iburst$)[ \t]*(?:server|pool|peer)[ \t]+.*$
+    replace: '# \g<0>'
+  become: true
+  notify: Restart chrony service
+
+- name: Configure upstream NTP server
+  ansible.builtin.lineinfile:
+    path: '{{ time_sync_config_file }}'
+    line: 'server {{ time_sync_server }} iburst'
+    state: present
+  become: true
+  notify: Restart chrony service
+
+# Matches active "sourcedir /etc/chrony/sources.d" and "sourcedir /run/chrony-dhcp" lines,
+# with or without a trailing slash or comment.
+- name: Disable standard package and DHCP source imports
+  ansible.builtin.replace:
+    path: '{{ time_sync_config_file }}'
+    regexp: >-
+      ^[ \t]*sourcedir[ \t]+(?:/etc/chrony/sources\.d|/run/chrony-dhcp)/?[ \t]*(?:#.*)?$
+    replace: '# \g<0>'
+  become: true
+  notify: Restart chrony service
+
+- name: Inspect the known installer authentication fragment
+  ansible.builtin.stat:
+    path: '{{ time_sync_config_dir }}/conf.d/sys-admin-ntp.conf'
+  become: true
+  register: time_sync_installer_fragment
+
+- name: Retire the installer authentication-selection workaround
+  ansible.builtin.lineinfile:
+    path: '{{ time_sync_config_dir }}/conf.d/sys-admin-ntp.conf'
+    regexp: '^[ \t]*authselectmode[ \t]+ignore[ \t]*(?:#.*)?$'
+    state: absent
+  become: true
+  when: time_sync_installer_fragment.stat.exists
+  notify: Restart chrony service
+
+- name: Configure native chrony startup restoration
+  ansible.builtin.include_tasks: 'restore_time.yml'
+
+- name: Enable and start chrony service
+  ansible.builtin.systemd_service:
+    name: '{{ time_sync_service }}'
+    enabled: true
+    state: started
+  become: true

@@ -1,0 +1,66 @@
+---
+# Every account is looked up before any profile or key changes, so a misspelt name fails the run
+# without touching other accounts.
+- name: Resolve configured Windows account identities
+  ansible.windows.win_user:
+    name: '{{ ssh_windows_account.name }}'
+    state: query
+  loop: '{{ ssh_authorized_keys }}'
+  loop_control:
+    loop_var: ssh_windows_account
+    label: '{{ ssh_windows_account.name }}'
+  register: ssh_windows_resolved
+  failed_when: ssh_windows_resolved.state | default('absent') != 'present'
+  when: >-
+    'keys' in ssh_windows_account
+
+- name: Ensure account profiles exist
+  ansible.windows.win_user_profile:
+    username: '{{ ssh_windows_identity.sid }}'
+    state: present
+  loop: '{{ ssh_windows_resolved.results }}'
+  loop_control:
+    loop_var: ssh_windows_identity
+    label: '{{ ssh_windows_identity.ssh_windows_account.name }}'
+  register: ssh_windows_profiles
+  when: not ssh_windows_identity.skipped | default(false)
+
+- name: Create account SSH directories
+  ansible.windows.win_file:
+    path: '{{ ssh_windows_profile.path }}\.ssh'
+    state: directory
+  loop: '{{ ssh_windows_profiles.results }}'
+  loop_control:
+    loop_var: ssh_windows_profile
+    label: '{{ ssh_windows_profile.ssh_windows_identity.ssh_windows_account.name }}'
+  when: not ssh_windows_profile.skipped | default(false)
+
+- name: Write account authorised keys
+  ansible.windows.win_copy:
+    content: "{{ ssh_windows_profile_account['keys'] | join('\n') ~
+      ('\n' if ssh_windows_profile_account['keys'] | length > 0 else '') }}"
+    dest: '{{ ssh_windows_profile.path }}\.ssh\authorized_keys'
+  loop: '{{ ssh_windows_profiles.results }}'
+  loop_control:
+    loop_var: ssh_windows_profile
+    label: '{{ ssh_windows_profile_account.name }}'
+  vars:
+    ssh_windows_profile_account: >-
+      {{ ssh_windows_profile.ssh_windows_identity.ssh_windows_account }}
+  when:
+    - not ssh_windows_profile.skipped | default(false)
+
+- name: Set account SSH ACLs
+  ansible.windows.win_powershell:
+    path: 'Set-AuthorizedKeyAcl.ps1'
+    parameters:
+      AccountSid: '{{ ssh_windows_profile_identity.sid }}'
+      ProfilePath: '{{ ssh_windows_profile.path }}'
+  loop: '{{ ssh_windows_profiles.results }}'
+  loop_control:
+    loop_var: ssh_windows_profile
+    label: '{{ ssh_windows_profile_identity.ssh_windows_account.name }}'
+  vars:
+    ssh_windows_profile_identity: >-
+      {{ ssh_windows_profile.ssh_windows_identity }}
+  when: not ssh_windows_profile.skipped | default(false)

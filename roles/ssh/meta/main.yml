@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  author: 'Jay Thomason'
+  description: >-
+    Configure installed OpenSSH policy, account keys, firewall access and
+    services
+  license: 'MIT'
+  min_ansible_version: '2.18'
+dependencies: []

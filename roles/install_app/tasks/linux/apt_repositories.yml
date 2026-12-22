@@ -1,0 +1,20 @@
+---
+- name: Install the native repository-management dependency
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+  become: true
+
+- name: Configure signed APT sources
+  ansible.builtin.deb822_repository:
+    name: '{{ item.name }}'
+    uris: '{{ item.uris }}'
+    suites: '{{ item.suites }}'
+    components: '{{ item.components }}'
+    signed_by: '{{ item.signed_by }}'
+    state: present
+  loop: '{{ install_app_apt_repositories }}'
+  loop_control:
+    label: '{{ item.name }}'
+  register: install_app_apt_sources
+  become: true

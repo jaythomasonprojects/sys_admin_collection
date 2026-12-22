@@ -1,0 +1,53 @@
+---
+argument_specs:
+  main:
+    short_description: Maintain selected native Linux network configuration
+    description:
+      - Supports Ubuntu 24.04/26.04 and Debian 13; installs Netplan when selected.
+      - Unsupported releases fail before changes even when no configuration is selected.
+      - Changed Netplan files generate and apply native backend configuration.
+      - Selected drop-ins require an existing NetworkManager service.
+      - DHCP DNS policy uses existing managers without creating connections.
+      - Native application can activate other pending saved settings.
+    options:
+      network_config_netplan_files:
+        description:
+          - Complete native Netplan YAML for explicitly selected files.
+          - Preserve existing UUIDs and use Vault or private runtime inputs for secrets.
+        type: list
+        elements: dict
+        default: []
+        options:
+          filename:
+            description: Basename ending in .yaml under /etc/netplan.
+            type: str
+            required: true
+          content:
+            description: Complete Netplan YAML with an explicit native renderer.
+            type: str
+            required: true
+      network_config_networkmanager_dropins:
+        description:
+          - Explicitly selected NetworkManager configuration drop-ins.
+          - Filenames and native INI content are inventory policy.
+          - Omitted files remain unmanaged, including files from an earlier run.
+        type: list
+        elements: dict
+        default: []
+        options:
+          filename:
+            description: Basename ending in .conf under /etc/NetworkManager/conf.d.
+            type: str
+            required: true
+          content:
+            description: Complete native NetworkManager configuration drop-in content.
+            type: str
+            required: true
+      network_config_dns_enabled:
+        description:
+          - Accept DHCP DNS/search information through existing Ethernet and Wi-Fi connections.
+          - Covers saved Ethernet/Wi-Fi profiles and existing networkd associations without carrier or lease requirements.
+          - Retains manual DNS/search values and never activates inactive profiles.
+          - False leaves DNS acceptance unmanaged.
+        type: bool
+        default: false

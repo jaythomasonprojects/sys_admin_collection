@@ -1,0 +1,32 @@
+---
+- name: Install native packages
+  vars:
+    install_app_channel_packages: >-
+      {{
+        (['npm']
+        if install_app_npm_packages | length > 0 else [])
+        + (['flatpak'] if install_app_flatpaks | length > 0 else [])
+      }}
+  block:
+    - name: Update APT cache
+      ansible.builtin.apt:
+        cache_valid_time: >-
+          {{ 0 if (install_app_apt_sources | default({})) is changed else 3600 }}
+        update_cache: true
+      become: true
+      when:
+        - >-
+          (install_app_native_packages + install_app_channel_packages) | unique
+          | length > 0 or install_app_apt_repositories | length > 0
+        - ansible_facts.pkg_mgr | default('') == 'apt'
+
+    - name: Install native packages
+      ansible.builtin.package:
+        name: >-
+          {{ (install_app_native_packages + install_app_channel_packages)
+             | unique }}
+        state: present
+      when: >-
+        (install_app_native_packages + install_app_channel_packages) | unique
+        | length > 0
+      become: true

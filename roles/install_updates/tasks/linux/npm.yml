@@ -1,0 +1,59 @@
+---
+# `command -v` is a shell builtin, hence shell and the noqa. It returns 1 (or 127 from some
+# shells) when npm isn't installed, which skips this channel instead of failing.
+- name: Locate npm  # noqa: command-instead-of-shell
+  ansible.builtin.shell: 'command -v npm'
+  become: false
+  changed_when: false
+  check_mode: false
+  failed_when: install_updates_npm_executable.rc not in [0, 1, 127]
+  register: install_updates_npm_executable
+
+- name: Maintain the default user's npm channel
+  when: install_updates_npm_executable.rc == 0
+  block:
+    - name: Maintain npm packages as the default user
+      become: true
+      become_user: '{{ default_user }}'
+      environment:
+        HOME: '{{ ansible_facts.getent_passwd[default_user][4] }}'
+        NPM_CONFIG_PREFIX: '{{ ansible_facts.getent_passwd[default_user][4] }}/.local'
+      block:
+        - name: Read the installed user-prefix package set
+          ansible.builtin.command:
+            argv:
+              - '{{ install_updates_npm_executable.stdout | trim }}'
+              - list
+              - --global
+              - --depth=0
+              - --json
+          changed_when: false
+          check_mode: false
+          register: install_updates_npm_before
+
+        - name: Update a non-empty user package set with native npm semantics
+          community.general.npm:
+            executable: '{{ install_updates_npm_executable.stdout | trim }}'
+            global: true
+            state: latest
+          # The module can report outdated but ineligible versions as changes.
+          changed_when: false
+          when: >-
+            (install_updates_npm_before.stdout | from_json).dependencies |
+            default({}) | length > 0
+
+        - name: Report actual user-prefix package changes
+          ansible.builtin.command:
+            argv:
+              - '{{ install_updates_npm_executable.stdout | trim }}'
+              - list
+              - --global
+              - --depth=0
+              - --json
+          changed_when: >-
+            (install_updates_npm_before.stdout | from_json).dependencies |
+            default({}) !=
+            (install_updates_npm_after.stdout | from_json).dependencies |
+            default({})
+          check_mode: false
+          register: install_updates_npm_after

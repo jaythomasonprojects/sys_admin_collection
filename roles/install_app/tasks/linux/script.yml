@@ -1,0 +1,59 @@
+---
+- name: Require an absolute installed artefact path
+  ansible.builtin.assert:
+    that: install_app_script.creates.startswith('/')
+    fail_msg: 'Script creates must identify an absolute installed artefact path.'
+
+- name: Inspect the installed script application
+  ansible.builtin.stat:
+    path: '{{ install_app_script.creates }}'
+    get_checksum: false
+  register: install_app_script_installed
+
+- name: Install the missing script application
+  when:
+    - not install_app_script_installed.stat.exists
+    - not ansible_check_mode
+  vars:
+    install_app_script_directory: '{{ install_app_user_home }}/.cache/sys-admin-install-app/scripts'
+    # Hashing the name gives a safe filename whatever characters the name contains.
+    install_app_script_path: '{{ install_app_script_directory }}/{{ install_app_script.name | hash("sha256") }}.sh'
+  block:
+    - name: Require a supplied script digest to be SHA-256
+      ansible.builtin.assert:
+        that: install_app_script.checksum is match('^[A-Fa-f0-9]{64}$')
+        fail_msg: 'Supply a plain SHA-256 hex digest or omit checksum.'
+      when: install_app_script.checksum is defined
+
+    - name: Create private installer staging
+      ansible.builtin.file:
+        path: '{{ install_app_script_directory }}'
+        state: directory
+        mode: '0700'
+
+    - name: Download the selected shell installer
+      ansible.builtin.get_url:
+        url: '{{ install_app_script.url }}'
+        dest: '{{ install_app_script_path }}'
+        checksum: '{{ ("sha256:" ~ (install_app_script.checksum | lower)) if install_app_script.checksum is defined else omit }}'
+        # Without a checksum, get_url would reuse a copy left by an earlier failed run.
+        force: true
+        mode: '0600'
+
+    - name: Execute the shell installer
+      ansible.builtin.command:
+        argv: >-
+          {{ [install_app_script.interpreter | default('/bin/sh'), install_app_script_path]
+             + install_app_script.arguments | default([]) }}
+        creates: '{{ install_app_script.creates }}'
+
+    - name: Inspect the newly installed artefact
+      ansible.builtin.stat:
+        path: '{{ install_app_script.creates }}'
+        get_checksum: false
+      register: install_app_script_result
+
+    - name: Require the promised installed artefact
+      ansible.builtin.assert:
+        that: install_app_script_result.stat.exists
+        fail_msg: 'Installer exited successfully without creating {{ install_app_script.creates }}.'
